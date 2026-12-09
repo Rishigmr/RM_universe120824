@@ -3590,117 +3590,264 @@ auth.onAuthStateChanged(async function(user){
         console.log("Logged in:",user.email || (user.isAnonymous ? "Guest" : "Unknown"));
     }else{
         console.log("No user signed in.");
+<script>
+/* =========================
+   FIREBASE CONFIG
+========================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyArnIKZ8odykhlwMDBjXVOyTOpCXXFnNBk",
+  authDomain: "rmuniverse120824.firebaseapp.com",
+  projectId: "rmuniverse120824",
+  storageBucket: "rmuniverse120824.firebasestorage.app",
+  messagingSenderId: "338852799104",
+  appId: "1:338852799104:web:df314edf93600924503c65",
+  measurementId: "G-LLV8SENWK0"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+/* =========================
+   PARTICLES
+========================= */
+const particleContainer = document.getElementById("particles");
+for(let i=0;i<70;i++){
+    const p = document.createElement("div");
+    p.className="particle";
+    p.style.left = Math.random()*100+"%";
+    p.style.animationDuration = (7 + Math.random()*13)+"s";
+    p.style.animationDelay = (-Math.random()*15)+"s";
+    p.style.opacity = (0.15 + Math.random()*0.5);
+    particleContainer.appendChild(p);
+}
+
+/* =========================
+   TOAST & MODALS
+========================= */
+let toastTimer;
+function showToast(message){
+    const toast = document.getElementById("toast");
+    toast.textContent=message;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>{ toast.classList.remove("show"); },3500);
+}
+
+function openModal(id){
+    document.getElementById(id).classList.add("active");
+    document.body.style.overflow="hidden";
+}
+
+function closeModal(id){
+    document.getElementById(id).classList.remove("active");
+    document.body.style.overflow="";
+}
+
+function switchModal(from,to){
+    closeModal(from);
+    setTimeout(()=>{ openModal(to); },120);
+}
+
+document.querySelectorAll(".modal").forEach(modal=>{
+    modal.addEventListener("click",e=>{
+        if(e.target===modal) closeModal(modal.id);
+    });
+});
+
+function toggleMobileMenu(){
+    document.getElementById("mobileMenu").classList.toggle("active");
+}
+
+function closeMobileMenu(){
+    document.getElementById("mobileMenu").classList.remove("active");
+}
+
+/* =========================
+   PLAY NOW & PROFILE
+========================= */
+function playNow(){
+    if(auth.currentUser){
+        showToast("Entering RM WARZONE...");
+        setTimeout(()=>{ window.location.href = "lobby.html"; },700);
+    }else{
+        openModal("signinModal");
+    }
+}
+
+async function ensurePlayerProfile(user){
+    if(!user) return;
+    const ref = db.collection("players").doc(user.uid);
+    const snap = await ref.get();
+    const provider = user.isAnonymous ? "guest" : ((user.providerData && user.providerData[0]) ? user.providerData[0].providerId : "password");
+    const displayName = (user.displayName || (user.email ? user.email.split("@")[0] : "Rishi")).slice(0,18);
+
+    if(!snap.exists){
+        await ref.set({
+            name: displayName,
+            email: user.email || "",
+            coins: 1000,
+            gems: 10,
+            level: 1,
+            xp: 0,
+            inventory: [],
+            missions: {},
+            provider: provider,
+            isGuest: !!user.isAnonymous,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    }else{
+        await ref.set({
+            name: displayName,
+            email: user.email || "",
+            provider: provider,
+            isGuest: !!user.isAnonymous,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        },{merge:true});
+    }
+}
+
+/* =========================
+   AUTHENTICATION
+========================= */
+async function guestLogin(){
+    try{
+        showToast("Creating secure guest account...");
+        const result = await auth.signInAnonymously();
+        await ensurePlayerProfile(result.user);
+        showToast("Guest account ready. Entering lobby...");
+        setTimeout(()=>window.location.href="lobby.html",700);
+    }catch(error){
+        console.error(error);
+        if(error.code==="auth/operation-not-allowed") showToast("Enable Anonymous Sign-In in Firebase Authentication.");
+        else showToast("Guest login could not be completed.");
+    }
+}
+
+async function signIn(event){
+    event.preventDefault();
+    const email = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+    try{
+        showToast("Signing in...");
+        const result = await auth.signInWithEmailAndPassword(email,password);
+        await ensurePlayerProfile(result.user);
+        showToast("Login successful. Entering lobby...");
+        setTimeout(()=>{ window.location.href = "lobby.html"; },900);
+    }catch(error){
+        let message = "Unable to sign in.";
+        if(error.code==="auth/user-not-found") message = "No account found with this email.";
+        else if(error.code==="auth/wrong-password") message = "Incorrect password.";
+        else if(error.code==="auth/invalid-credential") message = "Email or password is incorrect.";
+        else if(error.code==="auth/invalid-email") message = "Please enter a valid email.";
+        showToast(message);
+    }
+}
+
+async function createAccount(event){
+    event.preventDefault();
+    const email = document.getElementById("signupEmail").value.trim();
+    const password = document.getElementById("signupPassword").value;
+    try{
+        showToast("Creating account...");
+        const result = await auth.createUserWithEmailAndPassword(email,password);
+        await ensurePlayerProfile(result.user);
+        showToast("Account created successfully!");
+        setTimeout(()=>{ window.location.href = "lobby.html"; },900);
+    }catch(error){
+        let message = "Unable to create account.";
+        if(error.code==="auth/email-already-in-use") message = "This email already has an account.";
+        else if(error.code==="auth/invalid-email") message = "Please enter a valid email.";
+        else if(error.code==="auth/weak-password") message = "Password must be at least 6 characters.";
+        showToast(message);
+    }
+}
+
+async function googleSignIn(){
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({prompt:"select_account"});
+    try{
+        showToast("Opening Google Sign-In...");
+        const result = await auth.signInWithPopup(provider);
+        await ensurePlayerProfile(result.user);
+        showToast("Google login successful!");
+        setTimeout(()=>window.location.href="lobby.html",700);
+    }catch(error){
+        if(error.code==="auth/popup-closed-by-user") return;
+        if(error.code==="auth/popup-blocked" || error.code==="auth/operation-not-supported-in-this-environment"){
+            showToast("Switching to Google redirect...");
+            try{ await auth.signInWithRedirect(provider); }catch(e){ showToast("Google Sign-In could not be started."); }
+            return;
+        }
+        if(error.code==="auth/unauthorized-domain") return showToast("Add this website domain in Firebase Authorized Domains.");
+        if(error.code==="auth/operation-not-allowed") return showToast("Enable Google Sign-In in Firebase Authentication.");
+        console.error(error);
+        showToast("Google Sign-In could not be completed.");
+    }
+}
+
+auth.getRedirectResult().then(async result=>{
+    if(result && result.user){
+        await ensurePlayerProfile(result.user);
+        showToast("Google login successful!");
+        setTimeout(()=>window.location.href="lobby.html",700);
+    }
+}).catch(error=>console.error("Google redirect error:",error));
+
+async function forgotPassword(){
+    const email = document.getElementById("loginEmail").value.trim();
+    if(!email){ showToast("Enter your email first."); return; }
+    try{
+        await auth.sendPasswordResetEmail(email);
+        showToast("Password reset email sent.");
+    }catch(error){
+        showToast("Could not send reset email.");
+    }
+}
+
+auth.onAuthStateChanged(async function(user){
+    if(user){
+        const chip=document.getElementById("profileChip");
+        const chipText=document.getElementById("profileChipText");
+        if(chip && chipText){ chip.style.display="flex"; chipText.textContent=user.isAnonymous ? "GUEST ONLINE" : "ONLINE"; }
+        try{ await ensurePlayerProfile(user); }catch(error){ console.error("Firestore player profile error:",error); }
     }
 });
 
 /* =========================
-   FAQ
+   FAQ, INFO & ESCAPE
 ========================= */
-
 function toggleFaq(button){
-
-    const item =
-        button.parentElement;
-
-    const active =
-        item.classList.contains("active");
-
-    document
-        .querySelectorAll(".faq-item")
-        .forEach(function(other){
-
-            other.classList.remove("active");
-
-            const icon =
-                other.querySelector(
-                    ".faq-question span"
-                );
-
-            if(icon){
-
-                icon.textContent="+";
-
-            }
-
-        });
-
+    const item = button.parentElement;
+    const active = item.classList.contains("active");
+    document.querySelectorAll(".faq-item").forEach(other=>{
+        other.classList.remove("active");
+        const icon = other.querySelector(".faq-question span");
+        if(icon) icon.textContent="+";
+    });
     if(!active){
-
         item.classList.add("active");
-
-        const icon =
-            button.querySelector("span");
-
-        if(icon){
-
-            icon.textContent="−";
-
-        }
-
+        const icon = button.querySelector("span");
+        if(icon) icon.textContent="−";
     }
-
 }
-
-/* =========================
-   INFO POPUPS
-========================= */
 
 function showInfo(type){
-
-    if(type==="Terms & Conditions"){
-
-        showToast(
-            "Terms & Conditions page can be added as a separate official page."
-        );
-
-    }else if(type==="Privacy Policy"){
-
-        showToast(
-            "Privacy Policy page can be added as a separate official page."
-        );
-
-    }else if(type==="Contact"){
-
-        showToast(
-            "Official contact information can be added here later."
-        );
-
-    }else if(type==="Credits"){
-
-        showToast(
-            "RM WARZONE — Independent Game Project — Established 2026."
-        );
-
-    }
-
+    if(type==="Terms & Conditions") showToast("Terms & Conditions page can be added as a separate official page.");
+    else if(type==="Privacy Policy") showToast("Privacy Policy page can be added as a separate official page.");
+    else if(type==="Contact") showToast("Official contact information can be added here later.");
+    else if(type==="Credits") showToast("RM WARZONE — Independent Game Project — Established 2026.");
 }
 
-/* =========================
-   ESCAPE KEY
-========================= */
-
-document.addEventListener(
-    "keydown",
-    function(e){
-
-        if(e.key==="Escape"){
-
-            document
-                .querySelectorAll(".modal.active")
-                .forEach(function(modal){
-
-                    closeModal(modal.id);
-
-                });
-
-            closeMobileMenu();
-
-        }
-
+document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){
+        document.querySelectorAll(".modal.active").forEach(modal=>closeModal(modal.id));
+        closeMobileMenu();
     }
-);
-
+});
 </script>
+    
 
 </body>
 </html>
